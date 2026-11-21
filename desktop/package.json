@@ -1,0 +1,65 @@
+{
+  "name": "qingdan-desktop",
+  "productName": "List tool",
+  "version": "1.0.0",
+  "description": "List tool 桌面版",
+  "author": "List tool",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win --x64",
+    "prebuild": "node -e \"\""
+  },
+  "build": {
+    "appId": "com.qingdan.app",
+    "productName": "List tool",
+    "copyright": "MIT License",
+    "files": [
+      "main.js",
+      "preload.js",
+      "app/**/*",
+      "build/tray.png",
+      "build/icon.png",
+      "build/icon.ico"
+    ],
+    "directories": {
+      "output": "release"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "List tool",
+      "artifactName": "ListTool-Setup-${version}.${ext}"
+    },
+    "portable": {
+      "artifactName": "ListTool-Portable-${version}.${ext}"
+    },
+    "afterPack": "./afterPack.js"
+  },
+  "devDependencies": {
+    "electron": "^33.4.11",
+    "electron-builder": "^25.1.8",
+    "png-to-ico": "^2.1.8",
+    "resedit": "^2.0.3"
+  }
+}

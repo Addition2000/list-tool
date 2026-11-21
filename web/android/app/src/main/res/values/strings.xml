@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">List tool</string>
+    <string name="title_activity_main">List tool</string>
+    <string name="package_name">com.qingdan.app</string>
+    <string name="custom_url_scheme">com.qingdan.app</string>
+</resources>

@@ -1,0 +1,9 @@
+{
+  "appId": "com.qingdan.app",
+  "appName": "List tool",
+  "webDir": "dist-app",
+  "android": { "adjustMarginsForEdgeToEdge": "force", "allowMixedContent": false, "backgroundColor": "#ffffff" },
+  "plugins": {
+    "LocalNotifications": { "smallIcon": "ic_stat_notify", "iconColor": "#7C6CF2" }
+  }
+}
