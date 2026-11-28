@@ -9,4 +9,5 @@ contextBridge.exposeInMainWorld('qdDesktop', {
   oauthStart: () => ipcRenderer.invoke('oauth-start'),
   oauthWait: (port, ms) => ipcRenderer.invoke('oauth-wait', port, ms),
   vault: (op, ...args) => ipcRenderer.invoke('vault', op, ...args),
+  onVaultChanged: cb => ipcRenderer.on('vault-changed', () => cb()),
 });

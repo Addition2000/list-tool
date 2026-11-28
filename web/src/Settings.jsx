@@ -8,7 +8,7 @@ import { Modal, toast, useStore } from './ui.jsx';
 import { saveFile, pickFile, platformName, isElectron, isAndroid, openExternal } from './platform.js';
 import { SyncSettings } from './Sync.jsx';
 
-export const APP_VERSION = '1.0.0';
+export const APP_VERSION = '1.1.0';
 
 function Toggle({ on, onChange, label, desc }) {
   return (
@@ -175,6 +175,22 @@ function Licenses() {
 
 const AUTHOR = { name: '想要逆转的辰辰', bilibili: 'https://space.bilibili.com/122638079' };
 
+// 致谢：提出建议、帮忙测试的朋友
+const THANKS = [
+  { name: '幸福兔倒下了', from: 'B 友', what: '建议了任务右键菜单里的“选择日期”，以及手机状态栏颜色和界面保持一致' },
+];
+
+// 版本更新记录（最新的在上面）
+const CHANGELOG = [
+  { version: '1.1.0', date: '2026-11', items: [
+    '任务右键菜单新增“选择日期…”（B 友 幸福兔倒下了 的建议）',
+    '手机端状态栏、导航栏的颜色和界面保持一致，深色模式下图标自动变白（B 友 幸福兔倒下了 的建议）',
+    '新增给 AI 用的技能和命令行工具：AI 可以直接查看、添加、整理你的任务，改动会自动合并进 App 并照常同步',
+    '修复：电脑端打开“关于”时，设置窗口会往下移',
+  ] },
+  { version: '1.0.0', date: '2026-11', items: ['首次发布'] },
+];
+
 function About() {
   return (
     <div className="about">
@@ -194,6 +210,21 @@ function About() {
 
       <div className="btn-row center-row">
         <button className="btn btn-primary" onClick={() => openExternal(AUTHOR.bilibili)}><ArrowSquareOut size={14} /> B 站主页：{AUTHOR.name}</button>
+      </div>
+
+      <div className="about-block">
+        <h4>致谢</h4>
+        {THANKS.map(t => <p key={t.name}>{t.from} <b>{t.name}</b>：{t.what}</p>)}
+      </div>
+
+      <div className="about-block">
+        <h4>版本更新</h4>
+        {CHANGELOG.map(v => (
+          <div key={v.version}>
+            <p className="ver">{v.version}<span>{v.date}</span></p>
+            <ul>{v.items.map(i => <li key={i}>{i}</li>)}</ul>
+          </div>
+        ))}
       </div>
 
       <Licenses />

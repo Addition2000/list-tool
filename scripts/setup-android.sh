@@ -12,6 +12,8 @@ for d in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
   cp $ICON/fg_$d.png  $R/mipmap-$d/ic_launcher_foreground.png
   cp $ICON/notify_$d.png $R/drawable-$d/ic_stat_notify.png
 done
+# 状态栏/导航栏颜色跟随界面的原生插件
+cp ../../scripts/android/MainActivity.java ../../scripts/android/SystemBarsPlugin.java app/src/main/java/com/qingdan/app/
 sed -i 's/#FFFFFF/#F7F7F7/' $R/values/ic_launcher_background.xml
 python3 - <<'PY'
 p='app/src/main/AndroidManifest.xml'; s=open(p).read()

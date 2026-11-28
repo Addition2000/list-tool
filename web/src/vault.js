@@ -61,15 +61,32 @@ export async function chooseDir() {
   return d;
 }
 
-let lastKey = '', timer = null;
+let lastKey = '', lastText = null, timer = null;
+
+// 数据文件被别人（AI、命令行工具、另一台电脑上的同步盘）改过：把比本机新的记录合并进来
+export async function check(text) {
+  if (!supported() || !enabled()) return 0;
+  if (text === undefined) text = await read();
+  if (!text || text === lastText) return 0;
+  let data;
+  try { data = JSON.parse(text.replace(/^\uFEFF/, '')); } catch { return 0; } // 正在写入或被改坏：等下一次
+  if (data.app !== 'qingdan' || !(data.format >= 2)) return 0;          // 旧格式没有时间戳，不自动合并
+  const n = S.mergeExternal(IE.vaultRecords(data));
+  lastText = text;
+  if (n) { state.external = { count: n, at: Date.now() }; emit(); }
+  return n;
+}
+
 export async function save(force = false) {
   if (!supported() || (!enabled() && !force)) return;
   try {
-    const data = IE.snapshot();
+    await check(); // 先收下外部的修改，避免被本机覆盖
+    const data = IE.vaultSnapshot();
     const key = JSON.stringify(data);
     if (!force && key === lastKey) return;
-    await write(FILE, JSON.stringify({ ...data, exportedAt: new Date().toISOString() }, null, 1));
-    lastKey = key;
+    const text = JSON.stringify({ ...data, exportedAt: new Date().toISOString() }, null, 1);
+    await write(FILE, text);
+    lastKey = key; lastText = text;
     // 每天额外留一份，保留最近 14 天
     const day = todayStr();
     if (localStorage.getItem('qd.vaultBackupDay') !== day) {
@@ -89,7 +106,11 @@ export function start() {
   if (!supported()) return;
   dir().then(d => { state.dir = d; emit(); });
   S.subscribe(() => { clearTimeout(timer); timer = setTimeout(() => save(), 3000); });
-  setTimeout(() => save(), 1500);
+  setTimeout(async () => { await check(); save(); }, 1500);
+  // 外部修改：电脑端监听文件变化，两端在回到前台时都再检查一次
+  if (isElectron && window.qdDesktop.onVaultChanged) window.qdDesktop.onVaultChanged(() => check());
+  window.addEventListener('focus', () => check());
+  if (isAndroid) import('@capacitor/app').then(({ App }) => App.addListener('resume', () => check()));
 }
 
 // 本机没有任何任务、但数据文件夹里有数据时（例如重装后），返回可恢复的任务数

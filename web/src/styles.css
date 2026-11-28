@@ -237,7 +237,7 @@ kbd { font-family: var(--mono); font-size: 10.5px; color: var(--faint); border: 
 .menu-sep { height: 1px; background: var(--border); margin: 4px 6px; }
 .menu-back { font-weight: 600; margin-bottom: 2px; }
 
-.modal-back { position: fixed; inset: 0; background: rgba(0, 0, 0, .3); z-index: 50; display: grid; place-items: center; padding: 16px; }
+.modal-back { position: fixed; inset: 0; background: rgba(0, 0, 0, .3); z-index: 50; display: grid; grid-template-rows: minmax(0, 1fr); place-items: center; padding: 16px; }
 .modal { background: var(--bg); border-radius: 10px; width: 420px; max-width: 100%; max-height: calc(100% - 20px); display: flex; flex-direction: column; box-shadow: var(--shadow-pop); }
 .modal.wide { width: 620px; }
 .modal-head { display: flex; justify-content: space-between; align-items: center; padding: 14px 12px 4px 22px; }
@@ -375,6 +375,13 @@ kbd { font-family: var(--mono); font-size: 10.5px; color: var(--faint); border: 
 .about h3 { margin: 10px 0 2px; font-size: 18px; }
 .about-logo { width: 72px; height: 72px; }
 .about .note-box { text-align: left; margin-top: 20px; }
+.about-block { text-align: left; margin-top: 20px; padding: 14px 18px; border-radius: var(--radius); background: var(--bg-2); }
+.about-block h4 { margin: 0 0 8px; }
+.about-block p, .about-block li { margin: 4px 0; font-size: 13px; line-height: 1.7; }
+.about-block ul { margin: 2px 0 10px; padding-left: 18px; }
+.about-block .ver { font-weight: 600; color: var(--text); margin-top: 10px; }
+.about-block .ver:first-of-type { margin-top: 0; }
+.about-block .ver span { font-weight: 400; color: var(--faint); margin-left: 8px; }
 
 /* ---------- 日期选择器 ---------- */
 .dp-head { display: flex; align-items: center; justify-content: space-between; padding: 2px 0 8px; font-weight: 600; }

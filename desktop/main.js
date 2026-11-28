@@ -79,6 +79,22 @@ function vaultPath(name = '') {
   if (!p.startsWith(path.resolve(dir))) throw new Error('非法路径');
   return p;
 }
+// 数据文件被外部（AI、命令行工具、同步盘）修改时通知界面合并
+let vaultWatcher = null, vaultTimer = null;
+function watchVault() {
+  try { vaultWatcher?.close(); } catch { /* ignore */ }
+  vaultWatcher = null;
+  try {
+    fs.mkdirSync(settings.vaultDir, { recursive: true });
+    vaultWatcher = fs.watch(settings.vaultDir, (ev, name) => {
+      if (name && name !== '清单数据.json') return;
+      clearTimeout(vaultTimer);
+      vaultTimer = setTimeout(() => { if (win && !win.isDestroyed()) win.webContents.send('vault-changed'); }, 400);
+    });
+    vaultWatcher.on('error', () => {});
+  } catch { /* 文件夹不可用时不监听 */ }
+}
+
 ipcMain.handle('vault', async (e, op, a, b) => {
   switch (op) {
     case 'info': return { dir: settings.vaultDir };
@@ -98,6 +114,7 @@ ipcMain.handle('vault', async (e, op, a, b) => {
       if (r.canceled || !r.filePaths[0]) return null;
       settings.vaultDir = r.filePaths[0];
       fs.writeFileSync(settingsFile(), JSON.stringify(settings));
+      watchVault();
       return settings.vaultDir;
     }
   }
@@ -163,6 +180,7 @@ app.whenReady().then(() => {
   ensureShortcut();
   createWindow();
   createTray();
+  watchVault();
 });
 app.on('before-quit', () => { quitting = true; });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });

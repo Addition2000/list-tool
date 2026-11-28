@@ -314,6 +314,7 @@ export function taskMenu(t, after) {
     '-',
     { label: '今天到期', icon: CalendarCheck, onClick: () => S.update(t.id, { dueDate: today, myDayHidden: null }) },
     { label: '明天到期', icon: CalendarDays, onClick: () => S.update(t.id, { dueDate: addDays(today, 1) }) },
+    { label: '选择日期…', icon: CalendarDays, onClick: () => pickDate({ mode: 'date', value: t.dueDate, set: d => S.update(t.id, { dueDate: d, ...(d === today ? { myDayHidden: null } : {}) }) }) },
     t.dueDate && { label: '删除截止日期', icon: CalendarX, onClick: () => S.update(t.id, { dueDate: null }) },
     '-',
     { label: '移动任务到…', icon: FolderInput, items: lists.map(l => ({ label: (l.emoji ? l.emoji + ' ' : '') + l.title, checked: l.id === t.listId, onClick: () => S.update(t.id, { listId: l.id }) })) },

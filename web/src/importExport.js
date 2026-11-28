@@ -16,6 +16,29 @@ export function snapshot() {
   };
 }
 
+// 本地数据文件用的完整快照：保留 updatedAt 和最近的删除记录，外部工具（AI）改完后能按“谁新用谁”合并回来
+const keepStamp = r => { const { type, deleted, ...rest } = r; return rest; };
+export function vaultSnapshot() {
+  return {
+    app: 'qingdan', format: 2,
+    groups: S.groups().map(keepStamp),
+    lists: S.lists().map(keepStamp),
+    tasks: S.tasks().map(keepStamp),
+    settings: S.get('settings') ? keepStamp(S.get('settings')) : null,
+    deleted: S.tombstones(),
+  };
+}
+// 把数据文件里的记录还原成带 type 的记录列表
+export function vaultRecords(data) {
+  const out = [];
+  for (const g of data.groups || []) out.push({ ...g, type: 'group' });
+  for (const l of data.lists || []) out.push({ ...l, type: 'list' });
+  for (const t of data.tasks || []) out.push({ ...t, type: 'task', steps: t.steps || [] });
+  if (data.settings) out.push({ ...data.settings, id: 'settings', type: 'setting' });
+  for (const d of data.deleted || []) out.push({ ...d, deleted: true });
+  return out;
+}
+
 export function exportJSON() {
   const data = {
     app: 'qingdan', format: 1, exportedAt: new Date().toISOString(),

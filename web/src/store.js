@@ -128,6 +128,26 @@ export function remove(ids) {
   persist(out); saveMeta(); emit(); scheduleSync();
 }
 
+// ---------- 外部修改（AI / 命令行工具改了本地数据文件） ----------
+// records: [{ id, type, updatedAt, deleted?, ... }]，比本机新的才采用；采用后标记为待同步
+export function mergeExternal(records) {
+  const out = [];
+  for (const c of records) {
+    if (!c || !c.id || !c.type || typeof c.updatedAt !== 'number') continue;
+    const local = items.get(c.id);
+    if (local && local.updatedAt >= c.updatedAt) continue;
+    const r = c.deleted ? { id: c.id, type: c.type, deleted: true, updatedAt: c.updatedAt } : { ...c, deleted: false };
+    items.set(r.id, r); dirty.add(r.id); out.push(r);
+  }
+  if (out.length) { persist(out); saveMeta(); emit(); scheduleSync(); }
+  return out.length;
+}
+// 最近删除的记录（墓碑），写进数据文件，让外部工具和本机都知道它被删了
+export function tombstones(maxAgeDays = 30) {
+  const since = Date.now() - maxAgeDays * 86400000;
+  return [...items.values()].filter(r => r.deleted && r.updatedAt > since).map(r => ({ id: r.id, type: r.type, updatedAt: r.updatedAt }));
+}
+
 // ---------- 同步方式 ----------
 // meta.sync.type: 'none' 仅本机 | 'webdav' 坚果云/WebDAV | 'onedrive' OneDrive
 
