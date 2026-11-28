@@ -15,9 +15,10 @@ List tool 正在运行时会立刻收下你的修改；没运行时，下次打�
 
 ## 先找到工具和数据文件
 
-1. 工具在这个技能文件夹的 `scripts/listtool.mjs`，需要 Node 18 或更高版本。如果技能文件夹里没有，就到用户的 list-tool 仓库里找 `skills/list-tool/scripts/listtool.mjs`。
+1. 工具在这个技能文件夹的 `scripts/listtool.mjs`，需要 Node 18 或更高版本。List tool 电脑版会自动把这个技能放在数据文件夹里（默认 `文档\List tool\AI技能\list-tool\`）。如果技能文件夹里没有脚本，就到用户的 list-tool 源码里找 `skills/list-tool/scripts/listtool.mjs`。
 2. 运行 `node <脚本> info`，确认能找到数据文件。它会自动查找：
    - 环境变量 `LISTTOOL_FILE` 或 `LISTTOOL_DIR`；
+   - 脚本所在位置往上三层的文件夹（技能放在数据文件夹里时，就是数据文件本身）；
    - List tool 电脑端设置里改过的数据文件夹；
    - `~/Documents/List tool`、`~/文档/List tool`，以及 OneDrive 里的“文档”。
 3. 找不到时，请用户打开 List tool → 设置 → 数据，看文件位置，然后加 `--file "<路径>"`。如果你运行在虚拟机或沙盒里，路径就是那个文件夹挂载进来的位置。

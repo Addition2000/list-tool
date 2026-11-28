@@ -4,11 +4,16 @@ import * as S from './store.js';
 import * as IE from './importExport.js';
 import { todayStr } from './dates.js';
 import { isElectron, isAndroid } from './platform.js';
+import SKILL_MD from '../../skills/list-tool/SKILL.md?raw';
+import SKILL_CLI from '../../skills/list-tool/scripts/listtool.mjs?raw';
 
 export const FILE = '清单数据.json';
 const BACKUP_DIR = '每日备份';
 const KEEP_DAYS = 14;
 const ANDROID_ROOT = 'List tool';
+// 给 AI 用的技能：电脑端自动放在数据文件夹里，脚本能凭自己的位置找到数据文件
+export const SKILL_DIR = 'AI技能/list-tool';
+const SKILL_VER = '1';
 
 export const state = { lastSaved: null, error: null, dir: '' };
 const listeners = new Set();
@@ -53,11 +58,38 @@ export async function dir() {
   if (isAndroid) return '手机存储 / Documents / ' + ANDROID_ROOT;
   return '';
 }
-export async function openDir() { if (isElectron) return window.qdDesktop.vault('open'); }
+export async function openDir(sub = '') { if (isElectron) return window.qdDesktop.vault('open', sub); }
+
+// 把技能文件写进数据文件夹（内容变了才写），返回技能文件夹的完整路径
+export async function installSkill(force = false) {
+  if (!isElectron) return null;
+  const key = SKILL_VER + ':' + SKILL_MD.length + ':' + SKILL_CLI.length + ':' + state.dir;
+  if (force || localStorage.getItem('qd.skillInstalled') !== key) {
+    await write(`${SKILL_DIR}/SKILL.md`, SKILL_MD);
+    await write(`${SKILL_DIR}/scripts/listtool.mjs`, SKILL_CLI);
+    localStorage.setItem('qd.skillInstalled', key);
+  }
+  return skillPath();
+}
+const sep = () => (state.dir.includes('\\') || !state.dir.includes('/') ? '\\' : '/');
+export function skillPath() {
+  return state.dir ? state.dir + sep() + SKILL_DIR.replace(/\//g, sep()) : '';
+}
+// 复制给 AI 的一段话，带上这台电脑上的真实路径
+export function aiPrompt() {
+  const sk = skillPath(), s = sep(), data = state.dir + s + FILE;
+  return `我在用待办软件 List tool。请先完整阅读这份说明：
+${sk}${s}SKILL.md
+然后按说明，用 node 运行这个脚本来查看和修改我的任务：
+node "${sk}${s}scripts${s}listtool.mjs" help
+（我的数据文件在：${data}）
+
+现在请先告诉我今天还有哪些任务没完成。`;
+}
 export async function chooseDir() {
   if (!isElectron) return null;
   const d = await window.qdDesktop.vault('choose');
-  if (d) { state.dir = d; lastKey = ''; await save(true); }
+  if (d) { state.dir = d; lastKey = ''; await save(true); installSkill().catch(() => {}); }
   return d;
 }
 
@@ -104,7 +136,7 @@ export async function save(force = false) {
 
 export function start() {
   if (!supported()) return;
-  dir().then(d => { state.dir = d; emit(); });
+  dir().then(d => { state.dir = d; emit(); if (enabled()) installSkill().catch(() => {}); });
   S.subscribe(() => { clearTimeout(timer); timer = setTimeout(() => save(), 3000); });
   setTimeout(async () => { await check(); save(); }, 1500);
   // 外部修改：电脑端监听文件变化，两端在回到前台时都再检查一次

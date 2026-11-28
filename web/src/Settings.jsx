@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
-import { DownloadSimple, UploadSimple, FolderOpen, ArrowsClockwise, Bell, ArrowSquareOut } from '@phosphor-icons/react';
+import { DownloadSimple, UploadSimple, FolderOpen, ArrowsClockwise, Bell, ArrowSquareOut, Copy } from '@phosphor-icons/react';
 import * as S from './store.js';
 import * as IE from './importExport.js';
 import * as Reminders from './reminders.js';
 import * as Vault from './vault.js';
 import { Modal, toast, useStore } from './ui.jsx';
-import { saveFile, pickFile, platformName, isElectron, isAndroid, openExternal } from './platform.js';
+import { saveFile, pickFile, platformName, isElectron, isAndroid, openExternal, copyText } from './platform.js';
 import { SyncSettings } from './Sync.jsx';
 
 export const APP_VERSION = '1.1.0';
@@ -84,6 +84,17 @@ function DataSettings() {
           {isAndroid && <p className="hint">重装 App 后，系统可能不允许直接读取以前的文件，请用下面的“导入”选择 {Vault.FILE} 恢复。</p>}
         </>
       ) : <p className="hint">浏览器版的数据保存在浏览器里。请定期用下面的“完整备份”导出。</p>}
+
+      {isElectron && Vault.enabled() && (
+        <>
+          <h4>让 AI 管理任务</h4>
+          <Row title="AI 技能" desc={v.dir ? <>{Vault.skillPath()}<br />Claude、Cursor、Trae、Codex 等能在电脑上运行命令的 AI 都能用，电脑上需要装 Node.js</> : '…'}>
+            <button className="btn btn-primary" onClick={async () => { await Vault.installSkill(true); await copyText(Vault.aiPrompt()); toast('已复制，粘贴给你的 AI 即可'); }}><Copy size={14} /> 复制给 AI 的说明</button>
+            <button className="btn" onClick={async () => { await Vault.installSkill(true); Vault.openDir(Vault.SKILL_DIR); }}><FolderOpen size={14} /> 打开</button>
+          </Row>
+          <p className="hint">点“复制给 AI 的说明”，粘贴到 AI 的对话框里发送，它读完说明就会用了。用 Claude 的话，也可以把这个文件夹压缩成 zip，在 Claude 的技能设置里上传，以后不用再发说明。AI 改动的任务会在一秒内出现在这里，并照常同步。</p>
+        </>
+      )}
 
       <h4>导入与导出</h4>
       <div className="btn-row">
@@ -185,8 +196,9 @@ const CHANGELOG = [
   { version: '1.1.0', date: '2026-11', items: [
     '任务右键菜单新增“选择日期…”（B 友 幸福兔倒下了 的建议）',
     '手机端状态栏、导航栏的颜色和界面保持一致，深色模式下图标自动变白（B 友 幸福兔倒下了 的建议）',
-    '新增给 AI 用的技能和命令行工具：AI 可以直接查看、添加、整理你的任务，改动会自动合并进 App 并照常同步',
+    '新增“让 AI 管理任务”：在 设置 → 数据 里一键复制说明给 Claude、Cursor 等 AI，它就能帮你查看、添加、整理任务',
     '修复：电脑端打开“关于”时，设置窗口会往下移',
+    '新增 Windows 安装版：开始菜单和桌面快捷方式，启动更快（原来的便携版继续提供）',
   ] },
   { version: '1.0.0', date: '2026-11', items: ['首次发布'] },
 ];

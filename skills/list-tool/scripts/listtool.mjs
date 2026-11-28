@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 
 const FILE_NAME = '清单数据.json';
 const COLORS = ['pink', 'red', 'orange', 'yellow', 'lime', 'green', 'teal', 'cyan', 'blue', 'indigo', 'purple', 'gray'];
@@ -99,6 +100,8 @@ function candidates() {
   const home = os.homedir(), out = [];
   if (process.env.LISTTOOL_FILE) out.push(process.env.LISTTOOL_FILE);
   if (process.env.LISTTOOL_DIR) out.push(path.join(process.env.LISTTOOL_DIR, FILE_NAME));
+  // List tool 电脑版会把本技能放在 <数据文件夹>/AI技能/list-tool/，从脚本位置往上三层就是数据文件夹
+  try { out.push(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', FILE_NAME)); } catch { /* ignore */ }
   const appData = process.env.APPDATA || path.join(home, 'AppData', 'Roaming');
   try {
     const s = JSON.parse(fs.readFileSync(path.join(appData, 'QingdanTool', 'desktop-settings.json'), 'utf8'));

@@ -8,6 +8,7 @@
   "scripts": {
     "start": "electron .",
     "dist": "electron-builder --win --x64",
+    "setup": "makensis -DVERSION=$npm_package_version installer/installer.nsi",
     "prebuild": "node -e \"\""
   },
   "build": {

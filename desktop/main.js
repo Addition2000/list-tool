@@ -108,7 +108,7 @@ ipcMain.handle('vault', async (e, op, a, b) => {
     case 'read': { try { return fs.readFileSync(vaultPath(a), 'utf8'); } catch { return null; } }
     case 'list': { try { return fs.readdirSync(vaultPath(a || '')); } catch { return []; } }
     case 'remove': { try { fs.unlinkSync(vaultPath(a)); } catch { /* ignore */ } return true; }
-    case 'open': { fs.mkdirSync(settings.vaultDir, { recursive: true }); return shell.openPath(settings.vaultDir); }
+    case 'open': { const d = vaultPath(a || ''); fs.mkdirSync(d, { recursive: true }); return shell.openPath(d); }
     case 'choose': {
       const r = await dialog.showOpenDialog(win, { title: '选择数据文件夹', defaultPath: settings.vaultDir, properties: ['openDirectory', 'createDirectory'] });
       if (r.canceled || !r.filePaths[0]) return null;
