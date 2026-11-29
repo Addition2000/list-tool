@@ -3,6 +3,7 @@ const { app, BrowserWindow, Tray, Menu, ipcMain, dialog, shell, nativeImage, net
 const path = require('path');
 const http = require('http');
 const fs = require('fs');
+const { spawn } = require('child_process');
 
 // 中文产品名会让 Electron 把用户数据放到 AppData 根目录，这里固定到独立文件夹
 app.setPath('userData', path.join(app.getPath('appData'), 'QingdanTool'));
@@ -134,6 +135,61 @@ function ensureShortcut() {
     shell.writeShortcutLink(lnk, cur ? 'replace' : 'create', { target, appUserModelId: APP_ID, icon: target, iconIndex: 0, description: 'List tool' });
   } catch (err) { console.warn('shortcut', err); }
 }
+
+// ---------- 应用内更新 ----------
+// 安装版：下载新的安装包，静默安装后自动重新打开；便携版：把新版下载到旧版旁边，然后打开新版
+function installKind() {
+  if (process.env.QD_TEST_UPDATE_KIND) return process.env.QD_TEST_UPDATE_KIND; // 仅用于测试
+  if (process.platform !== 'win32') return 'none';
+  if (process.env.PORTABLE_EXECUTABLE_FILE) return 'portable';
+  if (!app.isPackaged) return 'none';
+  return 'setup';
+}
+ipcMain.handle('update-kind', () => installKind());
+let updateAbort = null;
+ipcMain.handle('update-download', async (e, url, name) => {
+  const kind = installKind();
+  const safe = String(name).replace(/[^\w.\-]/g, '_');
+  let dir = kind === 'portable' ? path.dirname(process.env.PORTABLE_EXECUTABLE_FILE) : path.join(app.getPath('temp'), 'ListTool-update');
+  try { fs.mkdirSync(dir, { recursive: true }); fs.accessSync(dir, fs.constants.W_OK); } catch { dir = app.getPath('downloads'); }
+  const file = path.join(dir, safe), part = file + '.part';
+  updateAbort = new AbortController();
+  const res = await net.fetch(url, { signal: updateAbort.signal, headers: { 'User-Agent': 'ListTool-Updater' } });
+  if (!res.ok) throw new Error(`下载失败（HTTP ${res.status}）`);
+  const total = Number(res.headers.get('content-length')) || 0;
+  const out = fs.createWriteStream(part);
+  let loaded = 0, last = 0;
+  try {
+    const reader = res.body.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!out.write(Buffer.from(value))) await new Promise(r => out.once('drain', r));
+      loaded += value.length;
+      const now = Date.now();
+      if (now - last > 150) { last = now; e.sender.send('update-progress', { loaded, total }); }
+    }
+  } finally {
+    await new Promise(r => out.end(r));
+    updateAbort = null;
+  }
+  if (total && loaded !== total) { try { fs.unlinkSync(part); } catch { /* ignore */ } throw new Error('下载不完整，请重试'); }
+  try { fs.unlinkSync(file); } catch { /* 不存在 */ }
+  fs.renameSync(part, file);
+  e.sender.send('update-progress', { loaded, total: total || loaded });
+  return { path: file, kind };
+});
+ipcMain.handle('update-cancel', () => { updateAbort?.abort(); });
+ipcMain.handle('update-install', (e, file) => {
+  const kind = installKind();
+  if (!fs.existsSync(file)) throw new Error('安装包不存在，请重新下载');
+  const args = kind === 'setup' ? ['/S'] : [];
+  spawn(file, args, { detached: true, stdio: 'ignore', cwd: path.dirname(file) }).unref();
+  quitting = true;
+  setTimeout(() => app.quit(), 300);
+  return true;
+});
+ipcMain.handle('update-show', (e, file) => { shell.showItemInFolder(file); });
 
 // OneDrive 授权回调：临时监听 127.0.0.1 上的随机端口，浏览器授权后跳回这里
 const oauthServers = new Map();

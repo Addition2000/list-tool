@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
+import { useEffect, useMemo, useRef, useState, useCallback, memo } from 'react';
 import {
   Menu as MenuIcon, Search, Settings as SettingsIcon, Plus, FolderPlus, Star, Sun, CalendarDays, Bell, Repeat, StickyNote,
   MoreHorizontal, ArrowUpDown, Lightbulb, ChevronDown, ChevronRight, X, Trash2, Pencil, Palette as PaletteIcon, FolderInput, ArrowUp, ArrowDown,
@@ -8,6 +8,7 @@ import {
 import * as S from './store.js';
 import * as L from './logic.js';
 import { todayStr, dateStr, addDays, nextMonday, friendlyDate, friendlyDateTime, todayTitle, repeatLabel, atTime, laterToday, REPEAT_PRESETS, parseDate } from './dates.js';
+import { useSortable, moveId } from './sortable.js';
 import { useStore, ListIcon, Menu, DialogHost, ToastHost, confirmDialog, promptDialog, toast, SMART_ICONS } from './ui.jsx';
 import Detail, { CustomRepeatHost } from './Detail.jsx';
 import * as Vault from './vault.js';
@@ -19,6 +20,7 @@ import { saveFile } from './platform.js';
 import { parseQuickAdd, describe, hasParsed } from './quickadd.js';
 import Settings from './Settings.jsx';
 import * as Reminders from './reminders.js';
+import * as Updater from './updater.js';
 import { isAndroid } from './platform.js';
 
 const EMOJIS = ['', '📋', '🏠', '💼', '🎓', '🔬', '🧬', '💻', '📚', '🛒', '💰', '🏃', '✈️', '🎮', '🎬', '🎵', '🍳', '🐱', '💡', '❤️', '⭐', '🌱', '📝', '🎯', '🔧', '📦', '🧠', '🤖'];
@@ -28,9 +30,14 @@ export { TASK_COLORS } from './ColorPicker.jsx';
 export default function App() {
   useStore();
   const [view, setView] = useState(() => {
+    // 保险：上次启动没能正常显示出来（例如卡死后被关掉），这次就从“今天”打开，避免一直白屏
+    const crashed = localStorage.getItem('qd.booting') === '1';
+    localStorage.setItem('qd.booting', '1');
+    if (crashed) return 'myday';
     const sv = localStorage.getItem('qd.startView') || 'last';
     return sv === 'last' ? (localStorage.getItem('qd.view') || 'myday') : sv;
   });
+  useEffect(() => { requestAnimationFrame(() => requestAnimationFrame(() => localStorage.removeItem('qd.booting'))); }, []);
   const [sideCollapsed, setSideCollapsed] = useState(() => localStorage.getItem('qd.sideCollapsed') === '1');
   const toggleSide = () => setSideCollapsed(c => { localStorage.setItem('qd.sideCollapsed', c ? '0' : '1'); return !c; });
   // 手机上侧边栏是抽屉：和电脑端同一个侧边栏，从左边滑出
@@ -38,7 +45,7 @@ export default function App() {
   const isNarrow = () => window.innerWidth <= 760;
   const sideButton = () => (isNarrow() ? setDrawer(d => !d) : toggleSide());
   const [selected, setSelected] = useState(null);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);  // false 或要打开的标签页
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [menu, setMenu] = useState(null);
   const [theme, setTheme] = useState(() => localStorage.getItem('qd.theme') || 'system');
@@ -72,6 +79,12 @@ export default function App() {
     fix(); window.addEventListener('resize', fix);
     return () => window.removeEventListener('resize', fix);
   }, [view]);
+
+  // 启动 5 秒后检查一次更新（每天最多一次，可在设置里关闭）
+  useEffect(() => {
+    const h = setTimeout(() => Updater.autoCheck(v => toast(`发现新版本 ${v.version}`, { sticky: true, action: { label: '查看', onClick: () => setSettingsOpen('update') } })), 5000);
+    return () => clearTimeout(h);
+  }, []);
 
   useEffect(() => {
     Reminders.start((t, clicked) => {
@@ -113,12 +126,12 @@ export default function App() {
   }, [menu, settingsOpen, paletteOpen]);
 
   const go = v => { setView(v); setSelected(null); setDrawer(false); };
-  const openMenu = (e, items, title) => {
+  const openMenu = useCallback((e, items, title) => {
     e.preventDefault(); e.stopPropagation();
     const r = e.currentTarget?.getBoundingClientRect?.();
     const x = e.clientX || (r ? r.left : 100), y = e.clientY || (r ? r.bottom : 100);
     setMenu({ x, y, items, title });
-  };
+  }, []);
 
   const commands = [
     { label: '新建任务', hint: 'Ctrl N', icon: Plus, run: () => setTimeout(() => document.querySelector('.add-input')?.focus(), 50) },
@@ -140,7 +153,7 @@ export default function App() {
       {<TaskView view={view} selected={selected} setSelected={setSelected} openMenu={openMenu} go={go} openPalette={() => setPaletteOpen(true)} sideCollapsed={sideCollapsed} toggleSide={sideButton} />}
       {selTask && <div className="sheet-scrim" onClick={() => setSelected(null)} />}
       {selTask && <Detail task={selTask} onClose={() => setSelected(null)} openMenu={openMenu} taskMenu={taskMenu} />}
-      {settingsOpen && <Settings onClose={() => setSettingsOpen(false)} theme={theme} setTheme={setTheme} />}
+      {settingsOpen && <Settings onClose={() => setSettingsOpen(false)} theme={theme} setTheme={setTheme} initialTab={typeof settingsOpen === 'string' ? settingsOpen : undefined} />}
       {paletteOpen && <Palette onClose={() => setPaletteOpen(false)} go={go} commands={commands} openTask={t => { setView(t.listId); setSelected(t.id); }} />}
       {menu && <Menu {...menu} onClose={() => setMenu(null)} />}
       <CustomRepeatHost />
@@ -198,8 +211,43 @@ function Sidebar({ view, go, openMenu, openSettings, openPalette, toggleSide }) 
     },
   });
 
+  // 拖动排序：清单可以在分组之间移动，分组之间也能调整顺序
+  const navRef = useRef();
+  useSortable(navRef, {
+    item: '[data-sort]',
+    endZone: '.nav-end',
+    zones: (drag, over) => {
+      const dk = drag.dataset.sort, ok = over.dataset.sort;
+      if (dk === 'list') return ok === 'list' ? ['before', 'after'] : ok === 'group' ? ['inside'] : null;
+      if (dk === 'group') return ok === 'group' ? ['before', 'after'] : null;
+      return null;
+    },
+    onDrop: (drag, over, zone) => {
+      const id = drag.dataset.id;
+      if (drag.dataset.sort === 'group') {
+        const ids = moveId(S.groups().map(g => g.id), id, over ? over.dataset.id : null, zone === 'after');
+        S.putMany(ids.map((gid, i) => ({ ...S.get(gid), order: i + 1 })).filter(g => g.order !== S.get(g.id).order));
+        return;
+      }
+      const all = S.lists().filter(l => !l.builtin);
+      const validGroup = gid => (gid && S.get(gid) ? gid : null);
+      let gid, targetId = null, after = false;
+      if (zone === 'end') gid = null;
+      else if (zone === 'inside') gid = over.dataset.id;
+      else { const t = S.get(over.dataset.id); gid = validGroup(t.groupId); targetId = t.id; after = zone === 'after'; }
+      const ids = moveId(all.filter(l => validGroup(l.groupId) === gid && l.id !== id).map(l => l.id), id, targetId, after);
+      const changed = ids.map((lid, i) => ({ ...S.get(lid), order: i + 1, groupId: gid })).filter(l => { const o = S.get(l.id); return o.order !== l.order || validGroup(o.groupId) !== gid; });
+      if (changed.length) S.putMany(changed);
+      if (zone === 'inside' && collapsed[gid]) toggleGroup(gid);
+    },
+    onLongPress: (el, x, y) => {
+      const r = S.get(el.dataset.id);
+      if (r) openMenu({ preventDefault() {}, stopPropagation() {}, clientX: x, clientY: y }, r.type === 'group' ? groupMenu(r) : listMenu(r, go), r.title);
+    },
+  }, []);
+
   const listRow = (l, depth = 0) => (
-    <button key={l.id} className={'nav-item' + (view === l.id ? ' active' : '') + (dragOver === l.id ? ' drop' : '')} style={{ paddingLeft: 12 + depth * 16 }}
+    <button key={l.id} data-sort={l.builtin ? undefined : 'list'} data-id={l.id} className={'nav-item' + (view === l.id ? ' active' : '') + (dragOver === l.id ? ' drop' : '')} style={{ paddingLeft: 12 + depth * 16 }}
       onClick={() => go(l.id)} onContextMenu={e => openMenu(e, listMenu(l, go), l.title)} {...dropProps(l.id)}>
       <span className="nav-icon">{l.emoji ? <span className="emoji">{l.emoji}</span> : l.builtin ? <Inbox size={16} /> : <i className="list-dot" style={{ background: colorOf(l.color) || 'var(--faint)' }} />}</span>
       <span className="nav-label">{l.title}</span>
@@ -217,7 +265,7 @@ function Sidebar({ view, go, openMenu, openSettings, openPalette, toggleSide }) 
         <button className="icon-btn" onClick={openSettings} title="设置 (Ctrl+,)"><SettingsIcon size={16} /></button>
       </div>
       <button className="search-btn" onClick={openPalette}><Search size={14} /><span>搜索或执行命令</span><kbd>Ctrl K</kbd></button>
-      <nav className="nav">
+      <nav className="nav" ref={navRef}>
         <div className="nav-title">Main</div>
         {Object.values(L.SMART).filter(s => st.smart[s.id] !== false).map(s => {
           const I = SMART_ICONS[s.icon];
@@ -241,16 +289,17 @@ function Sidebar({ view, go, openMenu, openSettings, openPalette, toggleSide }) 
           const gl = lists.filter(l => l.groupId === g.id);
           return (
             <div key={g.id}>
-              <button className="nav-item group-head" onClick={() => toggleGroup(g.id)} onContextMenu={e => openMenu(e, groupMenu(g), g.title)}>
+              <button className="nav-item group-head" data-sort="group" data-id={g.id} onClick={() => toggleGroup(g.id)} onContextMenu={e => openMenu(e, groupMenu(g), g.title)}>
                 <span className="nav-icon">{collapsed[g.id] ? <ChevronRight size={14} /> : <ChevronDown size={14} />}</span>
                 <span className="nav-label">{g.title}</span>
                 <span className="nav-more" onClick={e => openMenu(e, groupMenu(g), g.title)}><MoreHorizontal size={14} /></span>
               </button>
-              {!collapsed[g.id] && (gl.length ? gl.map(l => listRow(l, 1)) : <div className="group-empty">右键清单 →「移动到分组」</div>)}
+              {!collapsed[g.id] && (gl.length ? gl.map(l => listRow(l, 1)) : <div className="group-empty">把清单拖到这里</div>)}
             </div>
           );
         })}
         {ungrouped.map(l => listRow(l))}
+        <div className="nav-end" />
       </nav>
     </aside>
   );
@@ -348,6 +397,7 @@ function useTouchReorder(ref, view, onLongPress) {
       clearTimeout(st.timer);
       cancelAnimationFrame(raf); raf = null;
       st.row.classList.remove('lifting');
+      document.body.classList.remove('sorting');
       st.row.style.transform = ''; st.row.style.pointerEvents = '';
       clearMarks();
       st = null;
@@ -383,6 +433,8 @@ function useTouchReorder(ref, view, onLongPress) {
         if (!st) return;
         st.dragging = true; st.scroll0 = el.scrollTop;
         row.classList.add('lifting'); row.style.pointerEvents = 'none';
+        document.body.classList.add('sorting');
+        try { window.getSelection()?.removeAllRanges(); } catch { /* ignore */ }
         try { navigator.vibrate?.(15); } catch { /* ignore */ }
         raf = requestAnimationFrame(tick);
       }, 400);
@@ -461,7 +513,14 @@ function TaskView({ view, selected, setSelected, openMenu, go, openPalette, side
     const t = S.get(id);
     if (t) openMenu({ preventDefault() {}, stopPropagation() {}, clientX: x, clientY: y }, taskMenu(t, () => setSelected(null)), t.title);
   });
-  const row = (t, extra = {}) => <TaskRow key={t.id} t={t} view={view} selected={selected} setSelected={setSelected} openMenu={openMenu} showList={showList} {...extra} />;
+  // 分批渲染：先画前 PAGE 条，滚动接近底部时再补，任务再多也能马上打开
+  const [limit, setLimit] = useState(PAGE);
+  useEffect(() => { setLimit(PAGE); if (scrollRef.current) scrollRef.current.scrollTop = 0; }, [view]);
+  let budget = limit;
+  const take = arr => { if (budget <= 0) return []; const out = arr.length > budget ? arr.slice(0, budget) : arr; budget -= out.length; return out; };
+  const sentinelRef = useRef();
+  const today = todayStr();
+  const row = (t, extra = {}) => <TaskRow key={t.id} t={t} list={S.get(t.listId)} today={today} view={view} isSelected={selected === t.id} setSelected={setSelected} openMenu={openMenu} showList={showList} {...extra} />;
   const sub = view === 'myday' ? todayTitle() : view === 'completed' ? `${done.length} 项` : `${active.length} 项未完成`;
 
   return (
@@ -499,18 +558,21 @@ function TaskView({ view, selected, setSelected, openMenu, go, openPalette, side
       )}
 
       <div className="tasks-scroll" ref={scrollRef}>
-        {groups ? groups.map(g => (
-          <Section key={g.key} title={g.title} count={g.items.length}>{g.items.map(t => row(t, { showList: true }))}</Section>
-        )) : active.map(t => row(t, { draggable: true }))}
+        {groups ? groups.map(g => {
+          const items = take(g.items);
+          return items.length ? <Section key={g.key} title={g.title} count={g.items.length}>{items.map(t => row(t, { showList: true }))}</Section> : null;
+        }) : take(active).map(t => row(t, { draggable: true }))}
 
-        {!hideDone && done.length > 0 && (view === 'completed' ? done.map(t => row(t, { showList: true })) : (
+        {!hideDone && done.length > 0 && (view === 'completed' ? take(done).map(t => row(t, { showList: true })) : budget > 0 && (
           <div className="done-section">
             <button className="done-toggle" onClick={() => setShowDone(!showDone)}>
               {showDone ? <ChevronDown size={14} /> : <ChevronRight size={14} />} 已完成 <span>{done.length}</span>
             </button>
-            {showDone && done.map(t => row(t))}
+            {showDone && take(done).map(t => row(t))}
           </div>
         ))}
+
+        {budget <= 0 && <LoadMore scrollRef={scrollRef} onMore={() => setLimit(l => l + PAGE * 2)} />}
 
         {!active.length && !done.length && <Empty view={view} query={query} />}
       </div>
@@ -519,6 +581,19 @@ function TaskView({ view, selected, setSelected, openMenu, go, openPalette, side
       {suggest && view === 'myday' && <Suggestions onClose={() => setSuggest(false)} setSelected={setSelected} />}
     </main>
   );
+}
+
+const PAGE = 60;
+// 列表底部的哨兵：滚到附近时加载下一批
+function LoadMore({ scrollRef, onMore }) {
+  const ref = useRef();
+  const cb = useRef(onMore); cb.current = onMore;
+  useEffect(() => {
+    const io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) cb.current(); }, { root: scrollRef.current, rootMargin: '800px 0px' });
+    io.observe(ref.current);
+    return () => io.disconnect();
+  });
+  return <div ref={ref} className="load-more" aria-hidden="true" />;
 }
 
 function StatusBar({ active }) {
@@ -645,9 +720,7 @@ export function repeatItems(base, set) {
 }
 
 // ---------- 任务行 ----------
-function TaskRow({ t, view, selected, setSelected, openMenu, showList, draggable }) {
-  const list = S.get(t.listId);
-  const today = todayStr();
+const TaskRow = memo(function TaskRow({ t, list, today, view, isSelected, setSelected, openMenu, showList, draggable }) {
   const steps = t.steps || [];
   const doneSteps = steps.filter(s => s.completed).length;
   const overdue = t.dueDate && t.dueDate < today && !t.completed;
@@ -674,7 +747,7 @@ function TaskRow({ t, view, selected, setSelected, openMenu, showList, draggable
   };
 
   return (
-    <div className={'task' + (selected === t.id ? ' selected' : '') + (t.completed ? ' completed' : '') + (dragOver ? ' drag-over' : '') + (t.important ? ' starred' : '') + (tint ? ' tinted' : '')}
+    <div className={'task' + (isSelected ? ' selected' : '') + (t.completed ? ' completed' : '') + (dragOver ? ' drag-over' : '') + (t.important ? ' starred' : '') + (tint ? ' tinted' : '')}
       style={tint ? { '--tint': tint } : undefined}
       data-id={t.id} data-drag={canDrag ? '1' : undefined}
       onClick={() => setSelected(t.id)}
@@ -696,7 +769,8 @@ function TaskRow({ t, view, selected, setSelected, openMenu, showList, draggable
       </button>
     </div>
   );
-}
+}, (a, b) => a.t === b.t && a.isSelected === b.isSelected && a.view === b.view && a.showList === b.showList && a.draggable === b.draggable
+  && a.openMenu === b.openMenu && a.list === b.list && a.today === b.today);
 
 // ---------- “今天”的建议 ----------
 function Suggestions({ onClose, setSelected }) {

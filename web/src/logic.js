@@ -67,6 +67,9 @@ export function setSort(view, sortBy, sortDir = 'asc') {
 
 // 返回某视图下 {active, completed} 两组任务
 export function tasksFor(view, query = '') {
+  return S.memo(`tasksFor:${view}:${query}:${todayStr()}`, () => computeTasksFor(view, query));
+}
+function computeTasksFor(view, query) {
   const all = S.tasks();
   const today = todayStr();
   let active = [], done = [];
@@ -170,6 +173,9 @@ export function toggleMyDay(t) {
 }
 
 export function counts() {
+  return S.memo('counts:' + todayStr(), computeCounts);
+}
+function computeCounts() {
   const today = todayStr();
   const c = { myday: 0, important: 0, planned: 0, all: 0, completed: 0 };
   const perList = {};

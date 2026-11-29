@@ -10,4 +10,12 @@ contextBridge.exposeInMainWorld('qdDesktop', {
   oauthWait: (port, ms) => ipcRenderer.invoke('oauth-wait', port, ms),
   vault: (op, ...args) => ipcRenderer.invoke('vault', op, ...args),
   onVaultChanged: cb => ipcRenderer.on('vault-changed', () => cb()),
+  update: {
+    kind: () => ipcRenderer.invoke('update-kind'),
+    download: (url, name) => ipcRenderer.invoke('update-download', url, name),
+    cancel: () => ipcRenderer.invoke('update-cancel'),
+    install: file => ipcRenderer.invoke('update-install', file),
+    show: file => ipcRenderer.invoke('update-show', file),
+    onProgress: cb => { const h = (e, p) => cb(p); ipcRenderer.on('update-progress', h); return () => ipcRenderer.removeListener('update-progress', h); },
+  },
 });

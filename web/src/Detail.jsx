@@ -1,6 +1,7 @@
 // 任务详情面板
 import { useEffect, useRef, useState } from 'react';
-import { Star, Sun, Bell, CalendarDays, Repeat, Trash2, X, Plus, ChevronsRight, MoreHorizontal, FolderInput, Hash, ArrowUpRight, Palette as PaletteIcon } from './icons.jsx';
+import { Star, Sun, Bell, CalendarDays, Repeat, Trash2, X, Plus, ChevronsRight, MoreHorizontal, FolderInput, Hash, ArrowUpRight, GripVertical, Palette as PaletteIcon } from './icons.jsx';
+import { useSortable, moveId } from './sortable.js';
 import * as S from './store.js';
 import * as L from './logic.js';
 import { todayStr, friendlyDate, friendlyDateTime, repeatLabel, WEEK } from './dates.js';
@@ -34,6 +35,26 @@ export default function Detail({ task: t, onClose, openMenu, taskMenu }) {
   const addStep = () => { const v = step.trim(); if (!v) return; setSteps([...steps, { id: S.uid(), title: v, completed: false }]); setStep(''); };
   const moveItems = S.lists().map(l => ({ label: (l.emoji ? l.emoji + ' ' : '') + l.title, checked: l.id === t.listId, onClick: () => S.update(t.id, { listId: l.id }) }));
   const overdue = t.dueDate && t.dueDate < today && !t.completed;
+  // 步骤：⋯ 菜单（设为单独任务 / 删除），左侧把手拖动排序
+  const stepItems = s => [
+    { label: '设为单独任务', icon: ArrowUpRight, onClick: () => { S.addTask({ title: s.title, listId: t.listId }); setSteps(steps.filter(x => x.id !== s.id)); } },
+    '-',
+    { label: '删除步骤', icon: Trash2, danger: true, onClick: () => setSteps(steps.filter(x => x.id !== s.id)) },
+  ];
+  const stepsRef = useRef();
+  const stepsNow = useRef(steps); stepsNow.current = steps;
+  useSortable(stepsRef, {
+    item: '.step[data-id]',
+    handle: '.step-grip',
+    scroller: () => stepsRef.current?.closest('.detail-scroll') || stepsRef.current,
+    zones: () => ['before', 'after'],
+    onDrop: (drag, over, zone) => {
+      const cur = stepsNow.current;
+      const ids = moveId(cur.map(x => x.id), drag.dataset.id, over.dataset.id, zone === 'after');
+      const byId = new Map(cur.map(x => [x.id, x]));
+      S.update(t.id, { steps: ids.map(id => byId.get(id)) });
+    },
+  }, [t.id]);
 
   const Prop = ({ icon: I, label, value, empty, onClick, onClear, cls = '' }) => (
     <div className={'prop ' + cls}>
@@ -72,17 +93,19 @@ export default function Detail({ task: t, onClose, openMenu, taskMenu }) {
 
         <div className="detail-section">
           <div className="section-title">步骤{steps.length ? <span>{steps.filter(s => s.completed).length}/{steps.length}</span> : null}</div>
+          <div ref={stepsRef}>
           {steps.map(s => (
-            <div className="step" key={s.id}>
+            <div className="step" key={s.id} data-id={s.id} onContextMenu={e => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, items: stepItems(s), title: s.title }); }}>
+              <span className="step-grip" title="拖动调整顺序"><GripVertical size={14} /></span>
               <button className={'check sm' + (s.completed ? ' on' : '')} onClick={() => setSteps(steps.map(x => x.id === s.id ? { ...x, completed: !x.completed } : x))}>
                 <svg viewBox="0 0 24 24" width="9" height="9"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
               </button>
               <AutoText className={'step-title' + (s.completed ? ' completed' : '')} value={s.title} singleLine
                 onCommit={v => v.trim() ? setSteps(steps.map(x => x.id === s.id ? { ...x, title: v.trim() } : x)) : setSteps(steps.filter(x => x.id !== s.id))} />
-              <button className="icon-btn sm step-x" title="转为独立任务" onClick={() => { S.addTask({ title: s.title, listId: t.listId }); setSteps(steps.filter(x => x.id !== s.id)); }}><ArrowUpRight size={13} /></button>
-              <button className="icon-btn sm step-x" title="删除步骤" onClick={() => setSteps(steps.filter(x => x.id !== s.id))}><X size={13} /></button>
+              <button className="icon-btn sm step-x" title="更多" onClick={e => pick(e, stepItems(s), s.title)}><MoreHorizontal size={15} /></button>
             </div>
           ))}
+          </div>
           <div className="step add-step">
             <Plus size={14} className="muted" />
             <input placeholder="添加步骤" value={step} onChange={e => setStep(e.target.value)}

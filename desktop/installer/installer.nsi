@@ -3,7 +3,7 @@
 ;   makensis -DVERSION=1.1.0 installer/installer.nsi
 Unicode true
 !ifndef VERSION
-  !define VERSION "1.1.0"
+  !define VERSION "1.1.1"
 !endif
 !define APPNAME "List tool"
 !define EXENAME "List tool.exe"
@@ -63,6 +63,10 @@ Section "Install"
   WriteRegStr HKCU "${UNINSTKEY}" "UninstallString" '"$INSTDIR\卸载 List tool.exe"'
   WriteRegDWORD HKCU "${UNINSTKEY}" "NoModify" 1
   WriteRegDWORD HKCU "${UNINSTKEY}" "NoRepair" 1
+
+  ; 应用内更新时是静默安装（/S），装完自动重新打开
+  IfSilent 0 +2
+    Exec '"$INSTDIR\${EXENAME}"'
 SectionEnd
 
 Section "Uninstall"

@@ -48,6 +48,7 @@ export const LogOut = w(P.SignOut);
 export const Menu = w(P.List);
 export const Moon = w(P.Moon);
 export const MoreHorizontal = w(P.DotsThree);
+export const GripVertical = w(P.DotsSixVertical);
 export const Palette = w(P.Palette);
 export const Paperclip = w(P.Copy);
 export const Pencil = w(P.PencilSimple);

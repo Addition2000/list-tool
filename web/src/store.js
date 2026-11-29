@@ -61,21 +61,47 @@ async function persist(records) {
   for (const r of records) tx.store.put(r);
   await tx.done;
 }
-async function saveMeta() {
-  if (!db) return;
-  await db.put('meta', meta, 'meta');
-  await db.put('meta', [...dirty], 'dirty');
+// 合并短时间内的多次写入（例如连续输入标题），避免每个字都把整份待同步列表写一遍
+let metaTimer = null, metaWaiters = [];
+async function writeMeta() {
+  metaTimer = null;
+  const waiters = metaWaiters; metaWaiters = [];
+  try { if (db) { await db.put('meta', meta, 'meta'); await db.put('meta', [...dirty], 'dirty'); } }
+  finally { waiters.forEach(r => r()); }
+}
+function saveMeta() {
+  if (!db) return Promise.resolve();
+  clearTimeout(metaTimer);
+  metaTimer = setTimeout(writeMeta, 250);
+  return new Promise(r => metaWaiters.push(r));
+}
+// 页面隐藏或关闭前立即写入
+if (typeof document !== 'undefined') {
+  const flush = () => { if (metaTimer) { clearTimeout(metaTimer); writeMeta(); } };
+  document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); });
+  window.addEventListener('pagehide', flush);
 }
 
 // ---------- 读取 ----------
 export function get(id) { const r = items.get(id); return r && !r.deleted ? r : null; }
-export function all(type) {
+// 按数据版本缓存：数据没变时，反复读取不再遍历全部记录（任务多时这是卡顿的主要来源之一）
+const cache = new Map();
+export function memo(key, fn) {
+  const hit = cache.get(key);
+  if (hit && hit.v === version) return hit.value;
+  const value = fn();
+  cache.set(key, { v: version, value });
+  return value;
+}
+function allRaw(type) {
   const out = [];
   for (const r of items.values()) if (r.type === type && !r.deleted) out.push(r);
   return out;
 }
-export const lists = () => all('list').sort((a, b) => (a.builtin ? -1 : b.builtin ? 1 : (a.order ?? 0) - (b.order ?? 0)));
-export const groups = () => all('group').sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+// 返回副本，调用方可以放心排序
+export const all = type => memo('all:' + type, () => allRaw(type)).slice();
+export const lists = () => memo('lists', () => allRaw('list').sort((a, b) => (a.builtin ? -1 : b.builtin ? 1 : (a.order ?? 0) - (b.order ?? 0)))).slice();
+export const groups = () => memo('groups', () => allRaw('group').sort((a, b) => (a.order ?? 0) - (b.order ?? 0))).slice();
 export const tasks = () => all('task');
 
 export const DEFAULT_SETTINGS = {

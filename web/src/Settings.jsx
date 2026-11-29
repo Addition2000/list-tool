@@ -1,14 +1,17 @@
 import { useEffect, useState } from 'react';
-import { DownloadSimple, UploadSimple, FolderOpen, ArrowsClockwise, Bell, ArrowSquareOut, Copy } from '@phosphor-icons/react';
+import { DownloadSimple, UploadSimple, FolderOpen, ArrowsClockwise, Bell, ArrowSquareOut, Copy, GithubLogo } from '@phosphor-icons/react';
 import * as S from './store.js';
 import * as IE from './importExport.js';
 import * as Reminders from './reminders.js';
 import * as Vault from './vault.js';
+import * as FS from './fontscale.js';
 import { Modal, toast, useStore } from './ui.jsx';
 import { saveFile, pickFile, platformName, isElectron, isAndroid, openExternal, copyText } from './platform.js';
 import { SyncSettings } from './Sync.jsx';
 
-export const APP_VERSION = '1.1.0';
+import { APP_VERSION } from './version.js';
+import * as Up from './updater.js';
+export { APP_VERSION };
 
 function Toggle({ on, onChange, label, desc }) {
   return (
@@ -28,11 +31,11 @@ function Row({ title, desc, children }) {
   );
 }
 
-const TABS = [['sync', '同步'], ['data', '数据'], ['general', '常规'], ['look', '外观'], ['notify', '提醒'], ['about', '关于']];
+const TABS = [['sync', '同步'], ['data', '数据'], ['general', '常规'], ['look', '外观'], ['notify', '提醒'], ['update', '更新'], ['about', '关于']];
 
-export default function Settings({ onClose, theme, setTheme }) {
+export default function Settings({ onClose, theme, setTheme, initialTab }) {
   useStore();
-  const [tab, setTab] = useState('sync');
+  const [tab, setTab] = useState(initialTab || 'sync');
   return (
     <Modal title="设置" onClose={onClose} wide>
       <div className="settings">
@@ -45,6 +48,7 @@ export default function Settings({ onClose, theme, setTheme }) {
           {tab === 'general' && <GeneralSettings />}
           {tab === 'look' && <LookSettings theme={theme} setTheme={setTheme} />}
           {tab === 'notify' && <NotifySettings />}
+          {tab === 'update' && <UpdateSettings />}
           {tab === 'about' && <About />}
         </div>
       </div>
@@ -148,7 +152,27 @@ function LookSettings({ theme, setTheme }) {
       <div className="seg">
         {[['system', '跟随系统'], ['light', '浅色'], ['dark', '深色']].map(([k, n]) => <button key={k} className={theme === k ? 'on' : ''} onClick={() => setTheme(k)}>{n}</button>)}
       </div>
+      <h4>字体大小</h4>
+      <FontSize />
       <p className="hint" style={{ marginTop: 14 }}>给清单设置颜色后，这个清单里的任务都会显示对应的底色：在侧边栏的清单上右键（手机上长按）→「清单颜色」。</p>
+    </>
+  );
+}
+
+function FontSize() {
+  const [v, setV] = useState(FS.getScale());
+  useEffect(() => FS.onScale(setV), []);
+  const i = FS.STEPS.indexOf(v);
+  return (
+    <>
+      <div className="font-size">
+        <button className="btn" disabled={i <= 0} onClick={() => FS.step(-1)} aria-label="缩小">A−</button>
+        <input type="range" min={0} max={FS.STEPS.length - 1} step={1} value={i} onChange={e => FS.setScale(FS.STEPS[+e.target.value])} />
+        <button className="btn" disabled={i >= FS.STEPS.length - 1} onClick={() => FS.step(1)} aria-label="放大">A+</button>
+        <span className="font-size-val">{Math.round(v * 100)}%</span>
+        {v !== 1 && <button className="btn sm" onClick={() => FS.setScale(1)}>恢复默认</button>}
+      </div>
+      {!isAndroid && <p className="hint">也可以用快捷键：Ctrl + = 放大，Ctrl + - 缩小，Ctrl + 0 恢复；或按住 Ctrl 滚动鼠标滚轮。</p>}
     </>
   );
 }
@@ -193,6 +217,15 @@ const THANKS = [
 
 // 版本更新记录（最新的在上面）
 const CHANGELOG = [
+  { version: '1.1.1', date: '2026-11', items: [
+    '任务很多时不再卡顿：长列表分批显示，几千条已完成任务也能马上打开；修复手机上打开“已完成”后卡死、之后一直白屏的问题',
+    '侧边栏的清单和分组可以拖动调整顺序，清单能拖进、拖出分组（手机上长按后拖动）',
+    '修复手机上长按拖动时会选中旁边文字、导致拖不动的问题',
+    '步骤右侧改为“⋯”菜单（设为单独任务 / 删除），不再容易误触；步骤可以拖动调整顺序',
+    '字体整体调大，侧边栏未选中的文字颜色加深；新增“字体大小”设置，电脑端支持 Ctrl + = / - / 0 和 Ctrl + 滚轮',
+    '新增检查更新：设置 → 更新 里可以查找新版本、带进度下载并一键更新，启动时也会自动检查（每天最多一次）',
+    '关于页加入 GitHub 仓库地址',
+  ] },
   { version: '1.1.0', date: '2026-11', items: [
     '任务右键菜单新增“选择日期…”（B 友 幸福兔倒下了 的建议）',
     '手机端状态栏、导航栏的颜色和界面保持一致，深色模式下图标自动变白（B 友 幸福兔倒下了 的建议）',
@@ -202,6 +235,74 @@ const CHANGELOG = [
   ] },
   { version: '1.0.0', date: '2026-11', items: ['首次发布'] },
 ];
+
+const mb = n => (n / 1048576).toFixed(1) + ' MB';
+const KIND_NAME = { setup: 'Windows 安装版', portable: 'Windows 便携版', android: '安卓版', web: '网页版', none: '开发版' };
+
+function UpdateSettings() {
+  const [u, setU] = useState({ ...Up.state });
+  const [kind, setKind] = useState(Up.state.kind);
+  const [auto, setAuto] = useState(Up.autoEnabled());
+  useEffect(() => { Up.kind().then(setKind); return Up.subscribe(setU); }, []);
+  const pct = u.total ? Math.min(100, Math.round((u.loaded / u.total) * 100)) : 0;
+  const v = u.latest?.version;
+  return (
+    <>
+      <h4>版本</h4>
+      <Row title={`当前版本 ${APP_VERSION}`} desc={kind ? KIND_NAME[kind] : ''}>
+        <button className="btn" disabled={u.status === 'checking' || u.status === 'downloading'} onClick={() => Up.check()}>
+          <ArrowsClockwise size={14} className={u.status === 'checking' ? 'spin' : ''} /> {u.status === 'checking' ? '正在检查…' : '检查更新'}
+        </button>
+      </Row>
+
+      {u.status === 'latest' && <p className="update-msg ok">已经是最新版本（{APP_VERSION}）。</p>}
+
+      {['available', 'downloading', 'ready'].includes(u.status) && (
+        <div className="update-card">
+          <div className="update-head">
+            <b>发现新版本 {v}</b>
+            {u.asset && <span className="muted">{u.asset.name} · {mb(u.asset.size)}</span>}
+          </div>
+          {u.latest?.notes && <div className="update-notes selectable">{u.latest.notes.slice(0, 1500)}</div>}
+
+          {u.status === 'downloading' && (
+            <div className="update-progress">
+              <div className="bar"><i style={{ width: pct + '%' }} /></div>
+              <span className="muted">{u.total ? `${pct}%  ${mb(u.loaded)} / ${mb(u.total)}` : mb(u.loaded)}</span>
+            </div>
+          )}
+
+          <div className="btn-row">
+            {u.status === 'available' && (u.asset
+              ? <button className="btn btn-primary" onClick={() => Up.download()}><DownloadSimple size={14} /> 下载更新</button>
+              : <>
+                <button className="btn btn-primary" onClick={() => openExternal(u.latest.url)}><ArrowSquareOut size={14} /> GitHub 下载页</button>
+                <button className="btn" onClick={() => openExternal(Up.MIRROR_URL)}><ArrowSquareOut size={14} /> 国内下载（飞书）</button>
+              </>)}
+            {u.status === 'downloading' && <button className="btn" onClick={() => Up.cancel()}>取消</button>}
+            {u.status === 'ready' && <>
+              <button className="btn btn-primary" onClick={() => Up.install()}>立即更新</button>
+              <span className="muted">{kind === 'setup' ? '会自动关闭、安装并重新打开 List tool' : kind === 'portable' ? '新版已下载到旧版所在的文件夹，点“立即更新”打开新版，旧版文件可以删掉' : kind === 'android' ? '会打开系统的安装确认，数据会保留' : ''}</span>
+            </>}
+            {u.status === 'available' && <button className="btn" onClick={() => { Up.skip(v); toast(`不再自动提醒 ${v}`); }}>跳过这个版本</button>}
+          </div>
+        </div>
+      )}
+
+      {u.error && <p className="update-msg err">{u.error}</p>}
+      {u.status === 'error' && (
+        <div className="btn-row">
+          <button className="btn btn-primary" onClick={() => openExternal(Up.MIRROR_URL)}><ArrowSquareOut size={14} /> 国内下载（飞书）</button>
+          <button className="btn" onClick={() => openExternal(u.latest?.url || Up.RELEASES_URL)}><ArrowSquareOut size={14} /> GitHub 下载页</button>
+        </div>
+      )}
+
+      <h4>自动检查</h4>
+      <Toggle label="启动时检查更新" desc="每天最多检查一次，发现新版本时提示你；不会自动下载或安装" on={auto} onChange={on => { Up.setAuto(on); setAuto(on); }} />
+      <p className="hint">新版本从 GitHub 的发布页（{Up.REPO_URL.replace('https://', '')}）下载。国内网络连不上 GitHub 时，可以从 <a href="#" onClick={e => { e.preventDefault(); openExternal(Up.MIRROR_URL); }}>飞书共享文档</a> 下载最新安装包，手动安装即可，数据会保留。</p>
+    </>
+  );
+}
 
 function About() {
   return (
@@ -222,6 +323,7 @@ function About() {
 
       <div className="btn-row center-row">
         <button className="btn btn-primary" onClick={() => openExternal(AUTHOR.bilibili)}><ArrowSquareOut size={14} /> B 站主页：{AUTHOR.name}</button>
+        <button className="btn" onClick={() => openExternal(Up.REPO_URL)}><GithubLogo size={14} /> GitHub 仓库</button>
       </div>
 
       <div className="about-block">
@@ -230,7 +332,7 @@ function About() {
       </div>
 
       <div className="about-block">
-        <h4>版本更新</h4>
+        <h4>更新记录</h4>
         {CHANGELOG.map(v => (
           <div key={v.version}>
             <p className="ver">{v.version}<span>{v.date}</span></p>
